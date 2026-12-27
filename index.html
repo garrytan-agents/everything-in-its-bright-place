@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101522">
+<title>Everything in Its Bright Place</title>
+<meta name="description" content="A tiny music game played with an electric toothbrush.">
+<meta name="robots" content="noindex">
+<meta property="og:title" content="Everything in Its Bright Place">
+<meta property="og:description" content="A tiny music game played with an electric toothbrush. Sound on.">
+<meta property="og:image" content="https://garrytan-agents.github.io/everything-in-its-bright-place/preview.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%AA%A5%3C/text%3E%3C/svg%3E">
+<style>
+html,body{margin:0;height:100%;background:#101522;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;touch-action:none;font-family:ui-rounded,"SF Pro Rounded",system-ui,sans-serif;color:#f4efe4}
+body{position:fixed;inset:0;cursor:none}
+canvas{position:absolute;left:50%;top:env(safe-area-inset-top,0px);transform:translateX(-50%);pointer-events:none}
+#card{position:fixed;inset:0;cursor:auto;touch-action:manipulation;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(12,16,28,.8);padding:24px;box-sizing:border-box}
+h1{font-size:clamp(30px,7vw,54px);line-height:1.05;margin:0 0 14px;max-width:11em}
+p{font-size:18px;line-height:1.45;max-width:27em;margin:0 0 22px;color:#d6d7df}
+button{font:inherit;font-weight:700;font-size:20px;border:0;border-radius:99px;padding:15px 32px;background:#8ff0d4;color:#10251f;cursor:pointer}
+[hidden]{display:none!important}
+</style></head><body><canvas id="c"></canvas>
+<div id="card"><h1 id="h">Everything in Its Bright Place</h1>
+<p id="t">Your electric toothbrush plays the opening of a certain Radiohead song, but only while it is touching teeth. Follow the glow around the mouth. Sound on.</p>
+<button id="b">Turn on the toothbrush</button></div>
+<script>
+(function(){
+var W=720,H=900,c=document.getElementById('c'),x=c.getContext('2d'),card=document.getElementById('card');
+var VH=H; // on a tall phone the picture runs on below the face, so the brush handle isn't cut off
+function fit(){var s=Math.min(innerWidth/W,innerHeight/H),d=Math.min(devicePixelRatio||1,2);VH=Math.max(H,innerHeight/s);c.style.width=W*s+'px';c.style.height=VH*s+'px';c.width=W*s*d;c.height=VH*s*d;x.setTransform(s*d,0,0,s*d,0,0)}
+addEventListener('resize',fit);addEventListener('orientationchange',function(){setTimeout(fit,300)});fit();
+if(matchMedia('(pointer:coarse)').matches)document.getElementById('t').textContent='Your electric toothbrush plays the opening of a certain Radiohead song, but only while it is touching teeth. Hold a finger just below the brush and follow the glow around the mouth. Sound on.';
+// One 10-beat bar. Every chord keeps the same C on top. MIDI note numbers.
+var BPM=124,BAR=10,C=[48,52,55,60],D=[49,53,56,60],E=[51,55,58,60];
+var steps=[[0,C],[1.5,C],[3,C],[4,D],[5.5,D],[6,E],[7.5,E],[8,[60]],[8.5,[56]],[9,[55]],[9.5,[56]]];
+function zoneAt(b){return b<4?0:b<6?1:b<8?2:3}
+function hz(m){return 440*Math.pow(2,(m-69.5)/12)} // about a quarter tone flat, like the record
+var teeth=[],spark=[],foam=[],state='menu',beat=0,last=-1,grace=0,inPlace=0,contact=0,elapsed=0,happy=0,pulse=0,outro=0;
+var br={x:360,y:760,tx:360,ty:760,on:false,quiet:true};
+// Teeth, left to right: premolar, canine, side incisor, front incisor, then mirrored. Lower front teeth are narrower, as in life.
+var KIND=['p','c','l','f','f','l','c','p'],WID=[[54,57,54,75,75,54,57,54],[54,54,47,45,45,47,54,54]];
+function toothPath(g,k,w,h,low){ // neck at the top, biting edge at the bottom; lower teeth are flipped
+ var n=w*(k==='f'?.07:.09),tip=k==='c'?h*.06:0,e=h-tip,rr=k==='p'?w*.3:k==='l'?w*.25:k==='c'?w*.3:w*.15;if(low&&k!=='c'&&k!=='p')rr=w*.15;
+ g.beginPath();g.moveTo(n,h*.17);g.bezierCurveTo(n+w*.05,-h*.03,w-n-w*.05,-h*.03,w-n,h*.17);
+ g.bezierCurveTo(w-n*.35,h*.36,w,h*.5,w-.5,h*.66);g.lineTo(w-w*.02,e-rr);if(tip)g.bezierCurveTo(w*.95,e-rr*.35,w*.66,h,w*.5,h);else g.quadraticCurveTo(w-w*.03,e,w-rr,e);
+ if(tip);else g.quadraticCurveTo(w*.5,e+1.5,w*.5,e+(k==='p'?1.5:.5));
+ if(tip)g.bezierCurveTo(w*.34,h,w*.05,e-rr*.35,w*.02,e-rr);else g.quadraticCurveTo(w*.5,e+1.5,rr,e);
+ if(!tip)g.quadraticCurveTo(w*.03,e,w*.02,e-rr);g.lineTo(.5,h*.66);g.bezierCurveTo(0,h*.5,n*.35,h*.36,n,h*.17);g.closePath()}
+function sheet(t,paint){var q=3,k=document.createElement('canvas');k.width=Math.ceil((t.w+4)*q);k.height=Math.ceil((t.h+4)*q);var g=k.getContext('2d');g.scale(q,q);g.translate(2,2);if(t.low){g.translate(0,t.h);g.scale(1,-1)}
+ toothPath(g,t.k,t.w,t.h,t.low);g.save();g.clip();paint(g,t.w,t.h);g.restore();return k}
+function lin(g,a,b,c,d,st){var l=g.createLinearGradient(a,b,c,d);st.forEach(function(q){l.addColorStop(q[0],q[1])});return l}
+function blot(g,a,b,r,col,al){var l=g.createRadialGradient(a,b,0,a,b,r);l.addColorStop(0,'rgba('+col+','+al+')');l.addColorStop(.55,'rgba('+col+','+al*.7+')');l.addColorStop(1,'rgba('+col+',0)');g.fillStyle=l;g.fillRect(a-r,b-r,2*r,2*r)}
+function enamel(t){return function(g,w,h){var far=Math.abs(t.i-3.5)/3.5;
+ g.fillStyle=lin(g,0,0,0,h,[[0,'#f3e6d0'],[.22,'#fbf5ea'],[.6,'#fffefb'],[.88,'#f7fafc'],[1,'#dfe9f1']]);g.fillRect(-2,-2,w+4,h+4);
+ g.fillStyle=lin(g,0,0,w,0,[[0,'rgba(150,112,112,.34)'],[.16,'rgba(170,145,145,.1)'],[.34,'rgba(255,255,255,0)'],[.7,'rgba(255,255,255,0)'],[.87,'rgba(160,135,140,.13)'],[1,'rgba(140,102,106,.38)']]);g.fillRect(-2,-2,w+4,h+4);
+ [.36,.64].forEach(function(a){g.fillStyle=lin(g,w*(a-.07),0,w*(a+.07),0,[[0,'rgba(140,150,175,0)'],[.5,'rgba(140,150,175,.05)'],[1,'rgba(140,150,175,0)']]);g.fillRect(w*(a-.07),h*.45,w*.14,h*.55)});
+ g.fillStyle=lin(g,0,0,0,h*.2,[[0,'rgba(190,80,95,.4)'],[1,'rgba(190,80,95,0)']]);g.fillRect(-2,-2,w+4,h*.2);
+ g.save();g.translate(w*.31,h*.42);g.rotate(.05);g.scale(w*.1,h*.2);blot(g,0,0,1,'255,255,255',1);g.restore();
+ g.save();g.translate(w*.31,h*.4);g.scale(w*.045,h*.12);g.globalAlpha=.95;g.beginPath();g.arc(0,0,1,0,7);g.fillStyle='#fff';g.fill();g.restore();
+ g.fillStyle='rgba(70,28,48,'+far*far*.13+')';g.fillRect(-2,-2,w+4,h+4)}}
+function plaque(g,w,h){var R=Math.random;
+ g.fillStyle=lin(g,0,0,0,h,[[0,'rgba(176,140,48,.92)'],[.3,'rgba(214,184,92,.74)'],[.7,'rgba(232,212,134,.56)'],[1,'rgba(226,204,128,.46)']]);g.fillRect(-2,-2,w+4,h+4);
+ for(var i=0;i<16;i++)blot(g,w*(.08+R()*.84),h*(.03+R()*.2),5+R()*8,i%3?'150,112,34':'112,104,40',.6); // thickest along the gum
+ for(i=0;i<10;i++)blot(g,(i%2?w*.95:w*.05)+(R()-.5)*7,h*(.2+R()*.65),5+R()*7,'140,108,40',.5); // and between teeth
+ for(i=0;i<6;i++)blot(g,w*(.2+R()*.6),h*(.32+R()*.55),5+R()*9,i%2?'166,140,54':'128,124,58',.55);
+ for(i=0;i<9;i++){g.fillStyle='rgba(92,78,30,'+(.25+R()*.3)+')';g.beginPath();g.ellipse(w*(.12+R()*.76),h*(.1+R()*.7),1+R()*1.8,.8+R()*1.3,R()*3,0,7);g.fill()}}
+function reset(){teeth=[];for(var r=0;r<2;r++){var px=360-(WID[r].reduce(function(a,b){return a+b})+7)/2;for(var i=0;i<8;i++){var u=Math.pow((i-3.5)/3.5,2),k=KIND[i],
+ top=r?566-u*12+(k==='c'?-4:0):446+u*20,bot=r?646-u*16:553-u*20-(k==='l'?5:0)+(k==='c'?3:0);
+ var t={i:i,k:k,low:r===1,x:px,y:top,w:WID[r][i],h:bot-top,z:r?(i<4?3:2):(i<4?0:1),d:1,done:false};t.clean=sheet(t,enamel(t));t.dirt=sheet(t,plaque);teeth.push(t);px+=t.w+1}}
+ spark=[];foam=[];beat=0;last=-1;grace=0;inPlace=0;contact=0;elapsed=0;happy=0;outro=0}
+// The hum itself is the instrument.
+var ac,master,filt,vo=[],vg=[],motor,mg,bass,bg;
+function audio(){if(ac){ac.resume();return}
+ // iPhones mute web audio when the ring switch is on silent, unless the page says it plays music (iOS 17 and later).
+ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+ ac=new (window.AudioContext||window.webkitAudioContext)();ac.resume();
+ var comp=ac.createDynamicsCompressor();master=ac.createGain();master.gain.value=.55;master.connect(comp);comp.connect(ac.destination);
+ filt=ac.createBiquadFilter();filt.type='lowpass';filt.frequency.value=950;filt.Q.value=.6;
+ var trem=ac.createGain();trem.gain.value=.86;var l=ac.createOscillator(),lg=ac.createGain();l.type='triangle';l.frequency.value=31;lg.gain.value=.14;l.connect(lg);lg.connect(trem.gain);l.start();
+ filt.connect(trem);trem.connect(master);
+ for(var i=0;i<4;i++){var g=ac.createGain();g.gain.value=0;g.connect(filt);var pair=[];for(var j=0;j<2;j++){var o=ac.createOscillator();o.type='sawtooth';o.frequency.value=hz(60);o.detune.value=j?5:-5;o.connect(g);o.start();pair.push(o)}vo.push(pair);vg.push(g)}
+ bass=ac.createOscillator();bass.type='sine';bg=ac.createGain();bg.gain.value=0;bass.connect(bg);bg.connect(master);bass.start();
+ motor=ac.createOscillator();motor.type='sawtooth';motor.frequency.value=hz(60);var mf=ac.createBiquadFilter();mf.type='bandpass';mf.frequency.value=700;mf.Q.value=.7;mg=ac.createGain();mg.gain.value=0;motor.connect(mf);mf.connect(mg);mg.connect(master);motor.start()}
+function play(notes){pulse=1;if(!ac)return;var t=ac.currentTime,n=notes.length;
+ for(var i=0;i<4;i++){var g=vg[i].gain;g.cancelScheduledValues(t);
+  if(i<n){vo[i].forEach(function(o){o.frequency.setTargetAtTime(hz(notes[i]),t,.004)});g.setTargetAtTime(n===1?.24:.13,t,.008);g.setTargetAtTime(n===1?.13:.075,t+.09,.22)}
+  else g.setTargetAtTime(0,t,.02)}
+ bg.gain.cancelScheduledValues(t);if(n>1){bass.frequency.setTargetAtTime(hz(notes[0]-12),t,.004);bg.gain.setTargetAtTime(.2,t,.01);bg.gain.setTargetAtTime(.09,t+.1,.2)}else bg.gain.setTargetAtTime(0,t,.03)}
+function hush(){if(!ac)return;var t=ac.currentTime;vg.concat([bg]).forEach(function(g){g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(0,t,.05)})}
+function advance(dt){beat+=dt*BPM/60;if(beat>=BAR){beat-=BAR;last=-1}
+ while(last+1<steps.length&&steps[last+1][0]<=beat){last++;play(steps[last][1])}}
+function pos(e){var r=c.getBoundingClientRect();br.tx=(e.clientX-r.left)*W/r.width;br.ty=(e.clientY-r.top)*VH/r.height-(e.pointerType==='touch'?62*W/r.width:0)}
+var finger=null;function wake(){if(ac&&ac.state!=='running')ac.resume()}
+// The whole screen is the brushing area, so a thumb can rest below the picture. Only the first finger counts.
+addEventListener('pointerdown',function(e){if(state!=='play')return;wake();if(e.pointerType==='touch'){if(finger!==null)return;finger=e.pointerId}br.on=true;pos(e);if(e.pointerType==='touch'){br.x=br.tx;br.y=br.ty}});
+addEventListener('pointermove',function(e){if(e.pointerType==='touch'){if(e.pointerId!==finger)return}else br.on=true;pos(e)});
+function up(e){wake();if(e.pointerType==='touch'&&e.pointerId===finger){finger=null;br.on=false}}
+addEventListener('pointerup',up);addEventListener('pointercancel',up);addEventListener('touchend',wake);
+document.documentElement.addEventListener('pointerleave',function(e){if(e.pointerType!=='touch')br.on=false});
+['gesturestart','contextmenu'].forEach(function(n){document.addEventListener(n,function(e){e.preventDefault()})});
+document.addEventListener('touchmove',function(e){if(e.cancelable)e.preventDefault()},{passive:false});
+document.getElementById('b').onclick=function(){audio();reset();finger=null;br.on=false;state='play';card.hidden=true};
+document.addEventListener('visibilitychange',function(){if(ac){if(document.hidden){finger=null;br.on=false;ac.suspend()}else wake()}});
+function star(px,py,n){for(var i=0;i<n;i++)spark.push({x:px,y:py,vx:(Math.random()-.5)*190,vy:(Math.random()-.8)*190,l:1})}
+function update(dt){
+ br.x+=(br.tx-br.x)*Math.min(1,dt*24);br.y+=(br.ty-br.y)*Math.min(1,dt*24);pulse*=Math.exp(-dt*7);
+ [spark,foam].forEach(function(a,k){for(var i=a.length;i--;){var p=a[i];p.l-=dt*(k?1.1:1.4);p.x+=p.vx*dt;p.y+=p.vy*dt;if(!k)p.vy+=230*dt;if(p.l<=0)a.splice(i,1)}});
+ var hit=false,right=false,z=zoneAt(beat);
+ if(state==='play'){elapsed+=dt;
+  if(br.on)teeth.forEach(function(t){if(br.x>t.x-26&&br.x<t.x+t.w+26&&br.y>t.y-18&&br.y<t.y+t.h+18){hit=true;var ok=t.z===z;if(ok)right=true;
+   t.d=Math.max(0,t.d-dt*(ok?.42:.13));if(t.d===0&&!t.done){t.done=true;star(t.x+t.w/2,t.y+t.h/2,14)}}});
+  if(hit){grace=.18;contact+=dt;if(right)inPlace+=dt;if(foam.length<90&&Math.random()<dt*42)foam.push({x:br.x+(Math.random()-.5)*70,y:br.y+(Math.random()-.5)*36,vx:(Math.random()-.5)*20,vy:18,l:1,r:4+Math.random()*9})}
+  else grace-=dt;
+  if(grace>0)advance(dt);else if(!br.quiet)hush();
+  br.quiet=grace<=0;
+  happy+=((hit?(right?1:.55):.1)-happy)*Math.min(1,dt*3);
+  if(teeth.every(function(t){return t.done})){state='outro';beat=0;last=-1;outro=0}
+ }else if(state==='outro'){happy+=(1-happy)*dt*3;outro+=dt;if(Math.random()<dt*7){var q=teeth[Math.random()*16|0];star(q.x+q.w/2,q.y+q.h/2,5)}
+  if(outro<BAR*60/BPM*2-.02)advance(dt);else{hush();play(C);setTimeout(hush,1500);state='done';var pct=Math.round(100*inPlace/Math.max(contact,.01));
+   document.getElementById('h').textContent=pct+'% in its right place';
+   document.getElementById('t').textContent=(pct>=75?'Immaculate. The dentist is weeping.':pct>=45?'Clean, minty and slightly avant-garde.':'All clean, though you brushed like a free-jazz drummer.')+' Time: '+Math.round(elapsed)+' seconds.';
+   document.getElementById('b').textContent='Brush again';setTimeout(function(){card.hidden=false},1700)}}
+ if(ac)mg.gain.setTargetAtTime(state==='play'&&br.on?(hit?.05:.13):0,ac.currentTime,.03);
+}
+function rr(a,b,w,h,r){r=Math.min(r,w/2,h/2);x.beginPath();x.moveTo(a+r,b);x.arcTo(a+w,b,a+w,b+h,r);x.arcTo(a+w,b+h,a,b+h,r);x.arcTo(a,b+h,a,b,r);x.arcTo(a,b,a+w,b,r);x.closePath()}
+function ell(a,b,w,h,f){x.beginPath();x.ellipse(a,b,w,h,0,0,7);x.fillStyle=f;x.fill()}
+function draw(time){
+ var g=x.createLinearGradient(0,0,0,VH);g.addColorStop(0,'#26365e');g.addColorStop(1,'#101522');x.fillStyle=g;x.fillRect(0,0,W,VH);
+ ell(360,190,338,205,'#33212b');ell(52,430,42,70,'#d58f73');ell(668,430,42,70,'#d58f73');ell(360,470,318,400,'#eba98a');
+ x.fillStyle='#33212b';x.beginPath();x.moveTo(52,320);x.quadraticCurveTo(120,30,400,30);x.quadraticCurveTo(650,30,668,320);x.quadraticCurveTo(560,190,430,170);x.quadraticCurveTo(250,240,52,320);x.fill();
+ var bl='rgba(238,105,105,'+(.16+happy*.3)+')';ell(130,430,58,34,bl);ell(590,430,58,34,bl);
+ [220,500].forEach(function(ex){x.lineCap='round';x.strokeStyle='#33212b';x.lineWidth=11;x.beginPath();x.moveTo(ex-46,232-happy*12);x.quadraticCurveTo(ex,212-happy*16,ex+46,232-happy*12);x.stroke();
+  if(happy>.7){x.lineWidth=8;x.beginPath();x.arc(ex,302,35,Math.PI*1.12,Math.PI*1.88);x.stroke()}
+  else{ell(ex,290,43,30,'#fffaf0');var dx=Math.max(-15,Math.min(15,(br.x-ex)/18));ell(ex+dx,294,17,19,'#426f82');ell(ex+dx,294,8,9,'#17202b');x.save();x.beginPath();x.ellipse(ex,290,44,31,0,0,7);x.clip();x.fillStyle='#eba98a';x.fillRect(ex-46,256,92,17);x.restore();x.lineWidth=5;x.beginPath();x.moveTo(ex-41,274);x.lineTo(ex+41,274);x.stroke()}});
+ x.strokeStyle='#c87c64';x.lineWidth=7;x.beginPath();x.moveTo(350,325);x.quadraticCurveTo(322,385,360,386);x.stroke();
+ ell(360,555,278,158,'#c95565');ell(360,555,254,136,'#56182a');ell(360,650,150,42,'#d9687a');
+ x.save();x.beginPath();x.ellipse(360,555,254,136,0,0,7);x.clip();
+ // Gums reach down between the necks of the teeth.
+ [[330,497,14,1],[770,598,-14,-1]].forEach(function(q){x.beginPath();x.moveTo(80,q[0]);x.lineTo(640,q[0]);x.lineTo(640,q[1]+q[2]*1.3);x.quadraticCurveTo(360,q[1]-q[2]*1.1+q[3]*0,80,q[1]+q[2]*1.3);x.closePath();x.fillStyle=lin(x,0,q[1]-q[3]*60,0,q[1]+q[3]*14,[[0,'#c95f72'],[.45,'#ee8c97'],[1,'#d8697c']]);x.fill()});
+ var z=zoneAt(beat);
+ teeth.forEach(function(t){var on=state==='play'&&t.z===z;
+  x.save();x.translate(t.x,t.y);if(t.low){x.translate(0,t.h);x.scale(1,-1)}toothPath(x,t.k,t.w,t.h,t.low);
+  if(on){x.shadowColor='#7dffe0';x.shadowBlur=24+pulse*26;x.fillStyle='#7dffe0';x.fill();x.shadowBlur=0;x.shadowColor='transparent'}
+  x.restore();
+  x.drawImage(t.clean,t.x-2,t.y-2,t.w+4,t.h+4);
+  if(t.d>0){x.globalAlpha=Math.pow(t.d,.75);x.drawImage(t.dirt,t.x-2,t.y-2,t.w+4,t.h+4);x.globalAlpha=1}
+  if(on){x.save();x.translate(t.x,t.y);if(t.low){x.translate(0,t.h);x.scale(1,-1)}toothPath(x,t.k,t.w,t.h,t.low);x.lineWidth=3.5;x.strokeStyle='#53e5c3';x.stroke();x.restore()}});
+ // The lip throws a soft shadow over the teeth.
+ x.lineWidth=22;x.strokeStyle='rgba(60,12,30,.1)';x.beginPath();x.ellipse(360,559,256,138,0,0,7);x.stroke();x.lineWidth=11;x.stroke();
+ x.restore();
+ x.lineCap='round';x.lineWidth=7;x.strokeStyle='rgba(255,205,205,.32)';x.beginPath();x.ellipse(360,555,266,147,0,Math.PI*.33,Math.PI*.6);x.stroke();
+ foam.forEach(function(p){x.globalAlpha=Math.max(0,Math.min(.9,p.l));ell(p.x,p.y,p.r,p.r,'#f5ffff')});
+ spark.forEach(function(p){x.globalAlpha=Math.max(0,p.l);x.fillStyle='#fff6a8';x.save();x.translate(p.x,p.y);x.rotate(p.l*4);x.fillRect(-2,-9,4,18);x.fillRect(-9,-2,18,4);x.restore()});x.globalAlpha=1;
+ if(state==='play'){var j=br.on?Math.sin(time*.19)*2.5:0;x.save();x.translate(br.x+j,br.y);x.rotate(-.12);
+  rr(-13,20,26,190,12);x.fillStyle='#e8f3f5';x.fill();rr(-32,185,64,700,28);x.fillStyle='#48bfae';x.fill();rr(-13,230,26,54,13);x.fillStyle=br.on?'#d9fff4':'#2b7f76';x.fill();
+  rr(-35,-25,70,50,20);x.fillStyle='#e8f3f5';x.fill();for(var i=0;i<6;i++){x.fillStyle=i%2?'#4d8fe0':'#8ff0d4';rr(-29+i*10,-18+j*.8,7,36,3);x.fill()}
+  if(br.on){x.strokeStyle='rgba(143,240,212,'+(.25+pulse*.6)+')';x.lineWidth=4;[0,Math.PI].forEach(function(a){x.beginPath();x.arc(0,0,52+pulse*12,a-.6,a+.6);x.stroke()})}x.restore()}
+ var left=teeth.reduce(function(a,t){return a+t.d},0)/16;rr(110,28,500,18,9);x.fillStyle='rgba(255,255,255,.18)';x.fill();if(left<.98){rr(110,28,Math.max(18,500*(1-left)),18,9);x.fillStyle='#8ff0d4';x.fill()}
+}
+reset();var prev=0;
+function frame(t){var dt=Math.min(.05,(t-prev)/1000||0);prev=t;update(dt);draw(t);requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+window.__game={info:function(){return{sound:ac?ac.state+' '+ac.currentTime.toFixed(1):'none',brush:br,state:state,beat:beat,zone:zoneAt(beat),left:teeth.reduce(function(a,t){return a+t.d},0),inPlace:inPlace,contact:contact,elapsed:elapsed,teeth:teeth}}};
+})();
+</script></body></html>
