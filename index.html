@@ -34,6 +34,8 @@ var BPM=124,BAR=10,C=[48,52,55,60],D=[49,53,56,60],E=[51,55,58,60];
 var steps=[[0,C],[1.5,C],[3,C],[4,D],[5.5,D],[6,E],[7.5,E],[8,[60]],[8.5,[56]],[9,[55]],[9.5,[56]]];
 function zoneAt(b){return b<4?0:b<6?1:b<8?2:3}
 function hz(m){return 440*Math.pow(2,(m-69.5)/12)} // about a quarter tone flat, like the record
+// The mouth is drawn at full size, then shrunk to sit naturally in the face.
+var M=.7;function mx(v){return 360+(v-360)*M}function my(v){return 474+(v-424)*M}function mouth(a){return a.map(function(v,i){return i%2?my(v):mx(v)})}
 var teeth=[],spark=[],foam=[],state='menu',beat=0,last=-1,grace=0,inPlace=0,contact=0,elapsed=0,happy=0,pulse=0,outro=0;
 var br={x:360,y:760,tx:360,ty:760,on:false,quiet:true};
 // Teeth, left to right: premolar, canine, side incisor, front incisor, then mirrored. Lower front teeth are narrower, as in life.
@@ -57,14 +59,13 @@ function enamel(t){return function(g,w,h){var far=Math.abs(t.i-3.5)/3.5;
  g.lineCap='round';g.strokeStyle='rgba(255,255,255,.98)';g.lineWidth=w*.1;g.beginPath();g.moveTo(w*.25,h*.3);g.quadraticCurveTo(w*.19,h*.46,w*.22,h*.6);g.stroke();
  g.lineWidth=w*.08;g.beginPath();g.moveTo(w*.24,h*.71);g.lineTo(w*.245,h*.725);g.stroke();
  g.fillStyle='rgba(84,34,66,'+far*far*.1+')';g.fillRect(-2,-2,w+4,h+4)}}
-function plaque(g,w,h){var R=Math.random,i; // a honey-coloured film, thickest along the gum
- g.fillStyle=lin(g,0,0,0,h,[[0,'rgba(205,146,44,.95)'],[.28,'rgba(233,186,84,.86)'],[.65,'rgba(246,215,130,.74)'],[1,'rgba(250,228,160,.62)']]);g.fillRect(-2,-2,w+4,h+4);
- for(i=0;i<9;i++)blot(g,w*(i/8),h*(.06+R()*.12),w*.2,'178,112,30',.4);
- for(i=0;i<5;i++)blot(g,w*(.15+R()*.7),h*(.35+R()*.5),w*(.18+R()*.14),i%2?'222,164,60':'255,238,180',.38);
- g.fillStyle=lin(g,0,0,w,0,[[0,'rgba(166,98,30,.4)'],[.2,'rgba(166,98,30,0)'],[.8,'rgba(166,98,30,0)'],[1,'rgba(166,98,30,.4)']]);g.fillRect(-2,-2,w+4,h+4)}
+function plaque(g,w,h){var R=Math.random,i; // a light tea-coloured film, a little thicker along the gum
+ g.fillStyle=lin(g,0,0,0,h,[[0,'rgba(222,176,88,.78)'],[.3,'rgba(238,204,126,.56)'],[.65,'rgba(247,224,160,.44)'],[1,'rgba(250,232,180,.34)']]);g.fillRect(-2,-2,w+4,h+4);
+ for(i=0;i<6;i++)blot(g,w*(i/5),h*(.05+R()*.08),w*.2,'204,146,62',.22);
+ for(i=0;i<2;i++)blot(g,w*(.25+R()*.5),h*(.4+R()*.4),w*(.2+R()*.14),'232,190,104',.24)}
 function reset(){teeth=[];for(var r=0;r<2;r++){var px=360-(WID[r].reduce(function(a,b){return a+b})+7)/2;for(var i=0;i<8;i++){var u=Math.pow((i-3.5)/3.5,2),k=KIND[i],
  top=r?571-u*20+(k==='c'?-3:0):457+u*25+(k==='l'?4:0),bot=r?654-u*32:563-u*25-(k==='l'?4:0)+(k==='c'?2:0);
- var t={i:i,k:k,low:r===1,x:px,y:top,w:WID[r][i],h:bot-top,z:r?(i<4?3:2):(i<4?0:1),d:1,done:false};t.clean=sheet(t,enamel(t));t.dirt=sheet(t,plaque);teeth.push(t);px+=t.w+1}}
+ var t={i:i,k:k,low:r===1,x:mx(px),y:my(top),w:WID[r][i]*M,h:(bot-top)*M,z:r?(i<4?3:2):(i<4?0:1),d:1,done:false};t.clean=sheet(t,enamel(t));t.dirt=sheet(t,plaque);teeth.push(t);px+=WID[r][i]+1}}
  spark=[];foam=[];beat=0;last=-1;grace=0;inPlace=0;contact=0;elapsed=0;happy=0;outro=0}
 // The hum itself is the instrument.
 var ac,master,filt,vo=[],vg=[],motor,mg,bass,bg;
@@ -125,8 +126,8 @@ function ell(a,b,w,h,f){x.beginPath();x.ellipse(a,b,w,h,0,0,7);x.fillStyle=f;x.f
 function P(g,a){g.beginPath();g.moveTo(a[0],a[1]);for(var i=2;i<a.length;i+=6)g.bezierCurveTo(a[i],a[i+1],a[i+2],a[i+3],a[i+4],a[i+5])}
 function glow(g,a,b,w,h,col,al){g.save();g.translate(a,b);g.scale(w,h);var l=g.createRadialGradient(0,0,0,0,0,1);l.addColorStop(0,'rgba('+col+','+al+')');l.addColorStop(.5,'rgba('+col+','+al*.45+')');l.addColorStop(1,'rgba('+col+',0)');g.fillStyle=l;g.fillRect(-1,-1,2,2);g.restore()}
 var FACE=[66,330,66,130,200,66,360,66,520,66,654,130,654,330,654,545,606,690,476,806,424,850,296,850,244,806,114,690,66,545,66,330],
-LIPS=[106,498,190,452,290,414,328,416,345,417,352,424,360,430,368,424,375,417,392,416,430,414,530,452,614,498,574,648,474,716,360,716,246,716,146,648,106,498],
-OPEN=[130,503,210,468,290,449,360,452,430,449,510,468,590,503,547,630,462,686,360,686,258,686,173,630,130,503];
+LIPS=mouth([100,506,176,474,282,421,326,423,343,424,351,430,360,436,369,430,377,424,394,423,438,421,544,474,620,506,584,622,480,706,360,706,240,706,136,622,100,506]),
+OPEN=mouth([126,509,206,488,288,464,360,467,432,464,514,488,594,509,556,602,462,651,360,651,258,651,164,602,126,509]);
 // Everything that never moves is painted once and reused.
 function buildHead(){head=document.createElement('canvas');head.width=c.width;head.height=c.height;var g=head.getContext('2d');g.setTransform(S*DPR,0,0,S*DPR,OX*S*DPR,0);
  g.fillStyle=lin(g,0,0,0,VH,[[0,'#3b2f6b'],[.5,'#6a4480'],[1,'#1b1838']]);g.fillRect(-OX,0,W+2*OX,VH);glow(g,360,360,640,560,'255,170,150',.5);
@@ -140,7 +141,7 @@ function buildHead(){head=document.createElement('canvas');head.width=c.width;he
  P(g,FACE);g.fillStyle=lin(g,0,70,0,850,[[0,'#f9cba9'],[.5,'#f6bd9b'],[1,'#ea9f80']]);g.fill();
  g.save();g.clip();glow(g,58,470,130,400,'196,92,76',.5);glow(g,662,470,130,400,'196,92,76',.5);glow(g,360,860,300,90,'190,86,72',.5);
  glow(g,300,150,230,110,'255,238,215',.7);glow(g,360,772,74,38,'255,232,212',.75);glow(g,176,372,92,54,'255,236,216',.6);glow(g,544,372,92,54,'255,236,216',.6);
- glow(g,360,735,150,24,'186,84,76',.45);
+ glow(g,360,704,112,20,'186,84,76',.45);
  [232,488].forEach(function(e){glow(g,e,250,86,44,'196,98,104',.34)});
  // Nose
  glow(g,357,315,17,88,'255,244,228',.75);glow(g,358,366,24,17,'255,248,236',.85);glow(g,360,395,56,16,'186,84,72',.5);
@@ -158,8 +159,8 @@ function buildHead(){head=document.createElement('canvas');head.width=c.width;he
   P(g,[436+k*50,50-k*2,520+k*46,84-k*14,620+k*44,160-k*8,640+k*46,400,652+k*36,500,638+k*46,590,664+k*30,700]);g.stroke()}
  g.lineWidth=16;g.strokeStyle='rgba(255,205,180,.16)';P(g,[300,78,220,100,140,160,108,250]);g.stroke();P(g,[508,82,560,110,612,170,634,250]);g.stroke();
  // Lips, gums and the back teeth
- P(g,LIPS);g.fillStyle=lin(g,0,414,0,716,[[0,'#c9475f'],[.14,'#d95a70'],[.8,'#e56a7e'],[1,'#c9485f']]);g.fill();
- P(g,OPEN);g.fillStyle='#4a1230';g.fill();g.save();g.clip();
+ P(g,LIPS);g.fillStyle=lin(g,0,my(420),0,my(708),[[0,'#c9475f'],[.14,'#d95a70'],[.8,'#e56a7e'],[1,'#c9485f']]);g.fill();
+ P(g,OPEN);g.fillStyle='#5a1a38';g.fill();g.save();g.clip();g.translate(360-360*M,474-424*M);g.scale(M,M);
  g.fillStyle='#d9c3bd';rrg(g,108,496,34,40,10);rrg(g,578,496,34,40,10);
  P(g,[90,440,90,440,90,440,90,522,250,458,470,458,630,522,630,440,630,440,630,440]);g.fillStyle=lin(g,0,446,0,505,[[0,'#d9687f'],[.5,'#f497a4'],[1,'#e67f90']]);g.fill();
  P(g,[90,700,90,700,90,700,90,578,250,655,470,655,630,578,630,700,630,700,630,700]);g.fillStyle=lin(g,0,620,0,690,[[0,'#e67f90'],[.4,'#f497a4'],[1,'#c95a74']]);g.fill();g.restore()}
@@ -197,13 +198,13 @@ function draw(time){
   if(t.d>0){x.globalAlpha=Math.pow(t.d,.75);x.drawImage(t.dirt,t.x-2,t.y-2,t.w+4,t.h+4);x.globalAlpha=1}
   if(on){x.save();x.translate(t.x,t.y);if(t.low){x.translate(0,t.h);x.scale(1,-1)}toothPath(x,t.k,t.w,t.h,t.low);x.lineWidth=3.5;x.strokeStyle='#53e5c3';x.stroke();x.restore()}});
  // The lip throws a soft shadow over the teeth.
- x.lineJoin='round';x.strokeStyle='rgba(74,14,44,.045)';P(x,OPEN);[34,29,24,19,14,9,5].forEach(function(w){x.lineWidth=w;x.stroke()});
+ x.lineJoin='round';x.strokeStyle='rgba(74,14,44,.045)';P(x,OPEN);[24,20,16,12,8,5].forEach(function(w){x.lineWidth=w;x.stroke()});
  x.restore();
- x.lineCap='round';x.strokeStyle='rgba(255,226,226,.5)';x.lineWidth=8;P(x,[270,694,310,704,350,706,392,703]);x.stroke();x.lineWidth=7;P(x,[416,699,424,697,428,696,432,694]);x.stroke();
- x.lineWidth=5;x.strokeStyle='rgba(255,214,216,.42)';P(x,[258,444,285,434,306,430,326,429]);x.stroke();P(x,[394,429,414,430,435,434,462,444]);x.stroke();
+ x.lineCap='round';x.strokeStyle='rgba(255,226,226,.5)';x.lineWidth=7;P(x,mouth([282,677,316,683,352,684,392,682]));x.stroke();x.lineWidth=6;P(x,mouth([416,679,424,678,428,677,434,676]));x.stroke();
+ x.lineWidth=5;x.strokeStyle='rgba(255,214,216,.42)';x.lineWidth=4;P(x,mouth([254,456,280,445,304,439,324,438]));x.stroke();P(x,mouth([396,438,416,439,440,445,466,456]));x.stroke();
  foam.forEach(function(p){x.globalAlpha=Math.max(0,Math.min(.9,p.l));ell(p.x,p.y,p.r,p.r,'#f5ffff')});
  spark.forEach(function(p){x.globalAlpha=Math.max(0,p.l);x.fillStyle='#fff6a8';x.save();x.translate(p.x,p.y);x.rotate(p.l*4);x.fillRect(-2,-9,4,18);x.fillRect(-9,-2,18,4);x.restore()});x.globalAlpha=1;
- if(state==='play'){var j=br.on?Math.sin(time*.19)*2.5:0;x.save();x.translate(br.x+j,br.y);x.rotate(-.12);
+ if(state==='play'){var j=br.on?Math.sin(time*.19)*2.5:0;x.save();x.translate(br.x+j,br.y);x.rotate(-.12);x.scale(.82,.82);
   rr(-13,20,26,190,12);x.fillStyle='#e8f3f5';x.fill();rr(-32,185,64,700,28);x.fillStyle='#48bfae';x.fill();rr(-13,230,26,54,13);x.fillStyle=br.on?'#d9fff4':'#2b7f76';x.fill();
   rr(-35,-25,70,50,20);x.fillStyle='#e8f3f5';x.fill();for(var i=0;i<6;i++){x.fillStyle=i%2?'#4d8fe0':'#8ff0d4';rr(-29+i*10,-18+j*.8,7,36,3);x.fill()}
   if(br.on){x.strokeStyle='rgba(143,240,212,'+(.25+pulse*.6)+')';x.lineWidth=4;[0,Math.PI].forEach(function(a){x.beginPath();x.arc(0,0,52+pulse*12,a-.6,a+.6);x.stroke()})}x.restore()}
